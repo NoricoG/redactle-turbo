@@ -30,20 +30,43 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
+function indicateProgress() {
+    document.getElementById('page-title').innerHTML += '.';
+}
+
 async function loadWikiPage() {
+    indicateProgress()
+
     // get random page
-    fetch('https://en.wikipedia.org/w/api.php?action=query&format=json&list=random&formatversion=2&rnnamespace=0&rnfilterredir=nonredirects&rnminsize=100000&rnlimit=1&origin=*')
+    const minSize = 150000; // bytes
+    fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&list=random&formatversion=2&rnnamespace=0&rnfilterredir=nonredirects&rnminsize=${minSize}&rnlimit=1&origin=*`)
         .then(response => response.json())
         .then(data => {
+            indicateProgress()
+
             const pageId = data['query']['random'][0]['id'];
+            const pageTitle = data['query']['random'][0]['title'];
+
+            const skipWords = ['competition', 'discography', 'election', 'glossary', 'list', 'season', 'timeline'];
+            const includedSkipWords = skipWords.filter(keyword => pageTitle.toLowerCase().includes(keyword))
+            if (includedSkipWords.length > 0) {
+                console.log("Skipping page because title includes", includedSkipWords[0], "\n", pageTitle);
+                return loadWikiPage();
+            }
+
+            const skipYears = pageTitle.match(/(19|20)\d{2}/);
+            if (skipYears) {
+                console.log("Skipping page because title includes", skipYears[0], "\n", pageTitle);
+                return loadWikiPage();
+            }
 
             // get full page content as text
             fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&pageids=${pageId}&formatversion=2&explaintext=1&exsectionformat=plain&origin=*`)
                 .then(response => response.json())
                 .then(data => {
-                    const page = data['query']['pages'][0]
+                    indicateProgress()
 
-                    const pageTitle = page['title'];
+                    const page = data['query']['pages'][0]
                     const pageText = page['extract'];
 
                     const titleElement = document.getElementById('page-title');
@@ -52,14 +75,15 @@ async function loadWikiPage() {
                     // remove placeholder
                     document.getElementById('page-title').innerHTML = ''
 
-                    processText(pageTitle, titleElement);
-                    processText(pageText, bodyElement);
+                    processText(pageTitle, titleElement, pageTitle);
+                    processText(pageText, bodyElement, pageTitle);
                 })
         });
 }
 
-function processText(text: string, parentElement: HTMLElement) {
+function processText(text: string, parentElement: HTMLElement, pageTitle: string) {
     const words = text.replace('&nbsp;', ' ').split(/([\s-])/);
+    const titleWords = pageTitle.split(/[\s-]/).map(w => getCleanWord(w));
 
     for (let i = 0; i < words.length; i++) {
         const wordElement = document.createElement('span');
@@ -68,8 +92,12 @@ function processText(text: string, parentElement: HTMLElement) {
 
         const cleanWord = getCleanWord(words[i]);
         const show = defaultGuesses.includes(cleanWord) || isNumeric(cleanWord);
+        const partOfTitle = titleWords.includes(cleanWord);
         if (show) {
             wordElement.style.color = 'black';
+        } else if (partOfTitle) {
+            wordElement.style.color = 'gray';
+            wordElement.style.backgroundColor = 'gray';
         } else {
             // wordElement.style.color = 'white';
             wordElement.style.color = 'lightgray';

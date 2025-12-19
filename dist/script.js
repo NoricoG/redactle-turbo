@@ -63,43 +63,67 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 });
+function indicateProgress() {
+    document.getElementById('page-title').innerHTML += '.';
+}
 function loadWikiPage() {
     return __awaiter(this, void 0, void 0, function () {
+        var minSize;
         return __generator(this, function (_a) {
-            // get random page
-            fetch('https://en.wikipedia.org/w/api.php?action=query&format=json&list=random&formatversion=2&rnnamespace=0&rnfilterredir=nonredirects&rnminsize=100000&rnlimit=1&origin=*')
+            indicateProgress();
+            minSize = 150000;
+            fetch("https://en.wikipedia.org/w/api.php?action=query&format=json&list=random&formatversion=2&rnnamespace=0&rnfilterredir=nonredirects&rnminsize=".concat(minSize, "&rnlimit=1&origin=*"))
                 .then(function (response) { return response.json(); })
                 .then(function (data) {
+                indicateProgress();
                 var pageId = data['query']['random'][0]['id'];
+                var pageTitle = data['query']['random'][0]['title'];
+                var skipWords = ['competition', 'discography', 'election', 'glossary', 'list', 'season', 'timeline'];
+                var includedSkipWords = skipWords.filter(function (keyword) { return pageTitle.toLowerCase().includes(keyword); });
+                if (includedSkipWords.length > 0) {
+                    console.log("Skipping page because title includes", includedSkipWords[0], "\n", pageTitle);
+                    return loadWikiPage();
+                }
+                var skipYears = pageTitle.match(/(19|20)\d{2}/);
+                if (skipYears) {
+                    console.log("Skipping page because title includes", skipYears[0], "\n", pageTitle);
+                    return loadWikiPage();
+                }
                 // get full page content as text
                 fetch("https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&pageids=".concat(pageId, "&formatversion=2&explaintext=1&exsectionformat=plain&origin=*"))
                     .then(function (response) { return response.json(); })
                     .then(function (data) {
+                    indicateProgress();
                     var page = data['query']['pages'][0];
-                    var pageTitle = page['title'];
                     var pageText = page['extract'];
                     var titleElement = document.getElementById('page-title');
                     var bodyElement = document.getElementById('page-body');
                     // remove placeholder
                     document.getElementById('page-title').innerHTML = '';
-                    processText(pageTitle, titleElement);
-                    processText(pageText, bodyElement);
+                    processText(pageTitle, titleElement, pageTitle);
+                    processText(pageText, bodyElement, pageTitle);
                 });
             });
             return [2 /*return*/];
         });
     });
 }
-function processText(text, parentElement) {
+function processText(text, parentElement, pageTitle) {
     var words = text.replace('&nbsp;', ' ').split(/([\s-])/);
+    var titleWords = pageTitle.split(/[\s-]/).map(function (w) { return getCleanWord(w); });
     var _loop_1 = function (i) {
         var wordElement = document.createElement('span');
         wordElement.innerText = words[i];
         wordElement.className = getWordClass(words[i]);
         var cleanWord = getCleanWord(words[i]);
         var show = defaultGuesses.includes(cleanWord) || isNumeric(cleanWord);
+        var partOfTitle = titleWords.includes(cleanWord);
         if (show) {
             wordElement.style.color = 'black';
+        }
+        else if (partOfTitle) {
+            wordElement.style.color = 'gray';
+            wordElement.style.backgroundColor = 'gray';
         }
         else {
             // wordElement.style.color = 'white';
