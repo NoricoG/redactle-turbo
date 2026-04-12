@@ -19,70 +19,125 @@ const defaultGuesses = [
     ['above', 'below', 'down', 'north', 'northern', 'east', 'eastern', 'south', 'southern', 'up', 'west', 'western']  // directions
 ].flat();
 
-document.addEventListener('DOMContentLoaded', () => {
-    loadWikiPage();
+const wikiBaseUri = 'https://en.wikipedia.org/w/api.php?format=json&formatversion=2';
 
+// const defaultCategory = "Wikipedia:Vital articles/Level 4/People"  // for debugging
+const defaultCategory = 'Wikipedia:Vital articles/Level 3'
+
+var pagesInCategory: string[] = [];
+var autoRevealWords: Set<string> = new Set<string>();
+var autoRevealInterval: number | null = null;
+
+document.addEventListener('DOMContentLoaded', () => {
     const guessInput = document.getElementById('guess-input') as HTMLInputElement;
     guessInput.addEventListener('keypress', (event) => {
         if (event.key === 'Enter') {
             enterGuess();
         }
     });
+
+    toggleGuessMode();
+    toggleAutoReveal();
+
+    document.getElementById('new-page-button').style.display = 'none';
+    getLinkedPages(defaultCategory).then(pages => {
+        pagesInCategory = pages;
+        console.log(pages);
+        loadRandomPage();
+    });
 });
 
-function indicateProgress() {
-    document.getElementById('page-title').innerHTML += '.';
+function newPage() {
+    document.getElementById('page-title').innerHTML = '<span>Loading</span>';
+    document.getElementById('page-body').innerHTML = '';
+
+    loadRandomPage();
 }
 
-async function loadWikiPage() {
-    indicateProgress()
+function toggleGuessMode() {
+    const checked = (document.getElementById('mode-guess') as HTMLInputElement).checked;
+    document.getElementById('guess').style.display = checked ? 'flex' : 'none';
+}
 
-    // get random page
-    const minSize = 150000; // bytes
-    fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&list=random&formatversion=2&rnnamespace=0&rnfilterredir=nonredirects&rnminsize=${minSize}&rnlimit=1&origin=*`)
+function toggleClickMode() {
+    // checked when word is clicked, no need to toggle
+}
+
+function toggleAutoReveal() {
+    const checked = (document.getElementById('mode-auto') as HTMLInputElement).checked;
+    if (checked) {
+        autoRevealInterval = window.setInterval(autoRevealTick, 1000);
+    } else {
+        if (autoRevealInterval !== null) {
+            clearInterval(autoRevealInterval);
+            autoRevealInterval = null;
+        }
+    }
+}
+
+function autoRevealTick() {
+    if (autoRevealWords.size === 0) {
+        return;
+    }
+    const words = Array.from(autoRevealWords);
+    const word = words[Math.floor(Math.random() * words.length)];
+    guess(word, false);
+}
+
+async function getLinkedPages(pageWithLinks: string, plcontinue: string = ''): Promise<string[]> {
+    var uri = `${wikiBaseUri}&action=query&prop=links&titles=${encodeURIComponent(pageWithLinks)}&pllimit=max&origin=*`;
+
+    if (plcontinue) {
+        uri = uri + `&plcontinue=${encodeURIComponent(plcontinue)}`;
+    }
+
+    return fetch(uri)
         .then(response => response.json())
-        .then(data => {
-            indicateProgress()
+        .then(async data => {
+            const allLinks: { ns: number, title: string }[] = data['query']['pages'][0]['links'];
+            // only in namespace 0 (articles)
+            const links: string[] = allLinks.filter((link: any) => link['ns'] === 0).map((link: any) => link['title']);
 
-            const pageId = data['query']['random'][0]['id'];
-            const pageTitle = data['query']['random'][0]['title'];
-
-            const skipWords = ['competition', 'discography', 'election', 'glossary', 'list', 'season', 'timeline'];
-            const includedSkipWords = skipWords.filter(keyword => pageTitle.toLowerCase().includes(keyword))
-            if (includedSkipWords.length > 0) {
-                console.log("Skipping page because title includes", includedSkipWords[0], "\n", pageTitle);
-                return loadWikiPage();
+            if (data['continue']) {
+                const nextPlcontinue = data['continue']['plcontinue'];
+                const nextLinks = await getLinkedPages(pageWithLinks, nextPlcontinue);
+                const allLinks = links.concat(nextLinks);
+                return allLinks;
             }
-
-            const skipYears = pageTitle.match(/(19|20)\d{2}/);
-            if (skipYears) {
-                console.log("Skipping page because title includes", skipYears[0], "\n", pageTitle);
-                return loadWikiPage();
-            }
-
-            // get full page content as text
-            fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&pageids=${pageId}&formatversion=2&explaintext=1&exsectionformat=plain&origin=*`)
-                .then(response => response.json())
-                .then(data => {
-                    indicateProgress()
-
-                    const page = data['query']['pages'][0]
-                    const pageText = page['extract'];
-
-                    const titleElement = document.getElementById('page-title');
-                    const bodyElement = document.getElementById('page-body');
-
-                    // remove placeholder
-                    document.getElementById('page-title').innerHTML = ''
-
-                    processText(pageTitle, titleElement, pageTitle);
-                    processText(pageText, bodyElement, pageTitle);
-                })
+            return links;
         });
 }
 
-function processText(text: string, parentElement: HTMLElement, pageTitle: string) {
-    const words = text.replace('&nbsp;', ' ').split(/([\s-])/);
+async function loadRandomPage() {
+    document.getElementById('new-page-button').style.display = 'none';
+
+    const pickedTitle = pagesInCategory[Math.floor(Math.random() * pagesInCategory.length)];
+
+    const uri = `${wikiBaseUri}&action=query&prop=extracts&titles=${encodeURIComponent(pickedTitle)}&explaintext=1&exsectionformat=plain&origin=*`;
+
+    // get full page content as text
+    fetch(uri)
+        .then(response => response.json())
+        .then(data => {
+            const page = data['query']['pages'][0]
+            const pageText = page['extract'];
+
+            const titleElement = document.getElementById('page-title');
+            const bodyElement = document.getElementById('page-body');
+
+            // remove placeholder
+            document.getElementById('page-title').innerHTML = ''
+
+            autoRevealWords = new Set<string>();
+            processText(pickedTitle, titleElement, pickedTitle, false);
+            processText(pageText, bodyElement, pickedTitle, true);
+
+            document.getElementById('new-page-button').style.display = 'block';
+        });
+}
+
+function processText(text: string, parentElement: HTMLElement, pageTitle: string, autoReveal: boolean) {
+    const words = text.replace('&nbsp;', ' ').split(/([\s\.\!\?-])/);
     const titleWords = pageTitle.split(/[\s-]/).map(w => getCleanWord(w));
 
     for (let i = 0; i < words.length; i++) {
@@ -102,9 +157,18 @@ function processText(text: string, parentElement: HTMLElement, pageTitle: string
             // wordElement.style.color = 'white';
             wordElement.style.color = 'lightgray';
             wordElement.style.backgroundColor = 'lightgray';
+            if (autoReveal) {
+                autoRevealWords.add(cleanWord);
+            } else {
+                console.error("Not auto-revealing " + cleanWord);
+            }
         }
 
-        wordElement.addEventListener('click', () => guess(words[i]));  // debug
+        wordElement.addEventListener('click', () => {
+            if ((document.getElementById('mode-click') as HTMLInputElement).checked) {
+                guess(words[i], false);
+            }
+        });
         parentElement.appendChild(wordElement);
 
         const spaceElement = document.createElement('span');
@@ -114,7 +178,7 @@ function processText(text: string, parentElement: HTMLElement, pageTitle: string
 }
 
 function getCleanWord(word: string): string {
-    const clean = word.toLowerCase().replace(/[,()-]/, '').replace(/[\'\"\r\n\\.\\:]/, '').replace('&nbsp;', '');
+    const clean = word.toLowerCase().replace('&nbsp;', '').replace(/[^\p{L}\p{N}]/gu, '');
     return clean;
 }
 
@@ -129,15 +193,22 @@ function isNumeric(word: string): boolean {
 function enterGuess() {
     const inputElement = document.getElementById('guess-input') as HTMLInputElement;
     const guessWord = inputElement.value;
-    guess(guessWord);
+    guess(guessWord, true);
     inputElement.value = '';
 }
 
-function guess(word: string) {
+function guess(word: string, scrollToFirst: boolean = true) {
+    const cleanWord = getCleanWord(word);
+    autoRevealWords.delete(cleanWord);
+
     const wordElements = document.getElementsByClassName(getWordClass(word));
     for (let i = 0; i < wordElements.length; i++) {
+        if (i === 0 && scrollToFirst) {
+            // scroll to element
+            (wordElements[i] as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
         (wordElements[i] as HTMLElement).style.color = 'black';
         (wordElements[i] as HTMLElement).style.backgroundColor = 'white';
     }
-    console.log(`Revealed ${wordElements.length} instances of the word "${word}".`);
+    console.log(`Revealed ${wordElements.length} instances of the word "${word}"`);
 }

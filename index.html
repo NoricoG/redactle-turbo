@@ -12,6 +12,14 @@
 <body id="body">
     <header>
         <div id="header">
+            <div id="modes">
+                <label><input type="checkbox" id="mode-guess" checked onchange="toggleGuessMode()"> Guess words</label>
+                <label><input type="checkbox" id="mode-click" checked onchange="toggleClickMode()"> Click to
+                    reveal</label>
+                <label><input type="checkbox" id="mode-auto" checked onchange="toggleAutoReveal()"> Reveal a word every
+                    second</label>
+                <button id="new-page-button" onclick="newPage()">Different Page</button>
+            </div>
         </div>
     </header>
     <div id="page-content">
